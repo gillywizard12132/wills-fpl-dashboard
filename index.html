@@ -2,48 +2,50 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>My FPL Dashboard</title>
+<title>Wills FPL Dashboard</title>
 <style>
-body{font-family:Arial;background:#101827;color:white;margin:0;padding:18px}
+body{font-family:Arial;background:#101827;color:white;margin:0;padding:16px}
 h1{color:#00ff87}
 .card{background:#1e293b;padding:16px;border-radius:12px;margin:12px 0}
 .stat{font-size:25px;color:#00ff87;font-weight:bold}
-table{width:100%;border-collapse:collapse}
-td,th{padding:10px 5px;text-align:left;border-bottom:1px solid #39465a}
-button{background:#00ff87;border:0;padding:12px;border-radius:8px;font-weight:bold}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:10px 5px;text-align:left;border-bottom:1px solid #334155}
+button{background:#00ff87;border:0;padding:12px 18px;border-radius:8px;font-weight:bold}
 small{color:#aab5c5}
 </style>
 </head>
 <body>
-<h1>⚽ My FPL Dashboard</h1>
-<p>Manager ID: 1156444</p>
+<h1>⚽ Wills FPL Dashboard</h1>
+<small>Fantasy Premier League • Live team information</small>
 
 <div class="card">
-<h2>My Season</h2>
-<div id="summary">Loading your FPL data...</div>
+<h2>My Team</h2>
+<div id="team">Loading your team...</div>
 </div>
 
 <div class="card">
-<h2>My Current Team</h2>
-<div id="team">Loading team...</div>
-</div>
-
-<div class="card">
-<h2>Transfer Recommendations</h2>
-<div id="transfers">Analysing players...</div>
-</div>
-
-<div class="card">
-<h2>My Mini-League</h2>
+<h2>League Position</h2>
 <div id="league">Loading league...</div>
 </div>
 
-<button onclick="loadData()">Refresh Dashboard</button>
+<div class="card">
+<h2>My Players</h2>
+<div id="players">Loading players...</div>
+</div>
+
+<div class="card">
+<h2>Recommended Transfers</h2>
+<div id="transfers">Analysing your squad...</div>
+</div>
+
+<button onclick="loadDashboard()">Refresh Dashboard</button>
+<p><small>Data supplied by Fantasy Premier League. Transfer suggestions are statistical recommendations, not guaranteed points.</small></p>
 
 <script>
-const manager=1156444;
-const league=250370;
+const TEAM_ID = 1156444;
+const LEAGUE_ID = 250370;
 
 async function get(url){
  const r=await fetch(url);
@@ -51,66 +53,115 @@ async function get(url){
  return r.json();
 }
 
-async function loadData(){
+function money(n){return "£"+(n/10).toFixed(1)+"m"}
+
+async function loadDashboard(){
+ document.getElementById("team").innerHTML="Loading...";
+ document.getElementById("league").innerHTML="Loading...";
+ document.getElementById("players").innerHTML="Loading...";
+ document.getElementById("transfers").innerHTML="Loading...";
+
  try{
- const base="https://fantasy.premierleague.com/api/";
- const data=await get(base+"bootstrap-static/");
- const entry=await get(base+"entry/"+manager+"/");
- const event=data.events.find(e=>e.is_current)||data.events.find(e=>e.is_next);
- 
- document.getElementById("summary").innerHTML=
- `<p>Total points: <span class="stat">${entry.summary_overall_points}</span></p>
- <p>Overall rank: <span class="stat">${entry.summary_overall_rank.toLocaleString()}</span></p>
- <p>Gameweek: ${event ? event.name : "Unavailable"}</p>
- <p>Team: ${entry.name}</p>`;
+ const [data,entry]=await Promise.all([
+ get("https://fantasy.premierleague.com/api/bootstrap-static/"),
+ get(`https://fantasy.premierleague.com/api/entry/${TEAM_ID}/`)
+ ]);
 
- if(!event){throw new Error("No current gameweek available");}
+ const event=entry.current_event || data.events.find(e=>e.is_current)?.id || data.events.filter(e=>e.finished).length;
+ const gw=event || 1;
+ const [history,picks,league]=await Promise.all([
+ get(`https://fantasy.premierleague.com/api/entry/${TEAM_ID}/history/`),
+ get(`https://fantasy.premierleague.com/api/entry/${TEAM_ID}/event/${gw}/picks/`),
+ get(`https://fantasy.premierleague.com/api/leagues-classic/${LEAGUE_ID}/standings/`)
+ ]);
 
- const picks=await get(base+"entry/"+manager+"/event/"+event.id+"/picks/");
  const players=data.elements;
- const owned=picks.picks.map(p=>players.find(x=>x.id===p.element)).filter(Boolean);
+ const teams=data.teams;
+ const positions=data.element_types;
+ const lookup=Object.fromEntries(players.map(p=>[p.id,p]));
+ const last=history.current?.slice(-1)[0];
+ const total=history.current?.reduce((s,x)=>s+x.points,0) || 0;
 
- document.getElementById("team")=
- document.getElementById("team");
+ document.getElementById("team").innerHTML=`
+ <p>${entry.player_first_name} ${entry.player_last_name}</p>
+ <div class="stat">${total} points</div>
+ <p>Gameweek ${gw} • Overall rank: ${entry.summary_overall_rank?.toLocaleString() || "N/A"}</p>
+ <p>Team value: ${money(entry.last_deadline_value || 0)} • Bank: ${money(entry.last_deadline_bank || 0)}</p>
+ <p>Latest gameweek points: ${last?.points ?? "N/A"}</p>`;
 
- document.getElementById("team").innerHTML=
- `<p>Players selected: ${owned.length}</p><table>
- <tr><th>Player</th><th>Points</th></tr>`+
- owned.map(p=>`<tr><td>${p.web_name}</td><td>${p.total_points}</td></tr>`).join("")+
- `</table>`;
+ const standings=league.standings.results;
+ const me=standings.find(x=>x.entry===TEAM_ID);
+ document.getElementById("league").innerHTML=`
+ <div class="stat">${me ? "#"+me.rank : "N/A"}</div>
+ <p>${me?.entry_name || "League"} </p>
+ <p>${me?.total ?? "N/A"} points</p>
+ <small>League: ${league.league.name}</small>
+ <p><b>Top five</b></p>
+ <ol>${standings.slice(0,5).map(x=>`<li>${x.entry_name} — ${x.total} points</li>`).join("")}</ol>`;
 
+ const squad=picks.picks.map(p=>({
+ ...lookup[p.element],
+ selling_price:p.selling_price,
+ multiplier:p.multiplier
+ })).filter(Boolean);
+
+ document.getElementById("players").innerHTML=`
+ <p><b>Starting XI and substitutes</b></p>
+ <table><tr><th>Player</th><th>Club</th><th>Points</th><th>Form</th></tr>
+ ${picks.picks.map(p=>{
+ const x=lookup[p.element];
+ return `<tr><td>${x.web_name}${p.is_captain?" (C)":p.is_vice_captain?" (VC)":""}</td>
+ <td>${teams[x.team-1].short_name}</td><td>${x.total_points}</td><td>${x.form}</td></tr>`;
+ }).join("")}</table>`;
+
+ const bank=entry.last_deadline_bank || 0;
  const candidates=players.filter(p=>
- !owned.some(o=>o.id===p.id)&&p.minutes>300
- ).sort((a,b)=>
- Number(b.points_per_game)-Number(a.points_per_game)
- ).slice(0,8);
+ !squad.some(s=>s.id===p.id) &&
+ p.minutes>=450 &&
+ Number(p.form)>0
+ );
 
- document.getElementById("transfers").innerHTML=
- `<small>Top performers not currently in your squad. Check position and budget before transferring.</small>
- <table><tr><th>Player</th><th>Position</th><th>Price</th><th>PPG</th></tr>`+
- candidates.map(p=>`<tr>
- <td>${p.web_name}</td>
- <td>${data.element_types.find(t=>t.id===p.element_type).singular_name}</td>
- <td>£${(p.now_cost/10).toFixed(1)}m</td>
- <td>${p.points_per_game}</td>
- </tr>`).join("")+`</table>`;
+ const suggestions=[];
+ for(const position of [1,2,3,4]){
+  const owned=squad.filter(p=>p.element_type===position);
+  const available=candidates.filter(p=>p.element_type===position);
+  if(!owned.length) continue;
+  const weakest=owned.sort((a,b)=>
+   (Number(a.form)+Number(a.points_per_game))-
+   (Number(b.form)+Number(b.points_per_game))
+  )[0];
+  const budget=weakest.selling_price+bank;
+  const best=available.filter(p=>p.now_cost<=budget)
+   .sort((a,b)=>
+   (Number(b.form)+Number(b.points_per_game))-
+   (Number(a.form)+Number(a.points_per_game))
+   )[0];
 
- const standings=await get(base+"leagues-classic/"+league+"/standings/");
- const rows=standings.standings.results;
- const me=rows.find(p=>p.entry===manager);
+  if(best && (Number(best.form)+Number(best.points_per_game))>
+    (Number(weakest.form)+Number(weakest.points_per_game))){
+   suggestions.push({out:weakest,in:best});
+  }
+ }
 
- document.getElementById("league").innerHTML=me?
- `<p>League position: <span class="stat">${me.rank}</span></p>
- <p>Points: ${me.total}</p>`:"League position unavailable";
+ document.getElementById("transfers").innerHTML=suggestions.length?
+ suggestions.map(s=>`
+ <div class="card">
+ <p><b>SELL:</b> ${s.out.web_name} (${money(s.out.selling_price)})</p>
+ <p><b>BUY:</b> ${s.in.web_name} (${money(s.in.now_cost)})</p>
+ <p>Form: ${s.out.form} → ${s.in.form}</p>
+ <p>Points per game: ${s.out.points_per_game} → ${s.in.points_per_game}</p>
+ </div>`).join("") :
+ "<p>No clear affordable upgrades found with the current statistics.</p>";
 
  }catch(e){
- document.getElementById("summary").innerHTML=
- "Unable to load FPL data. Try refreshing the dashboard.";
- console.error(e);
+ document.getElementById("team").innerHTML=
+ "Could not load FPL data. Please try Refresh. If this continues, the FPL API may be blocking the connection.";
+ document.getElementById("league").innerHTML="Unavailable";
+ document.getElementById("players").innerHTML="Unavailable";
+ document.getElementById("transfers").innerHTML="Unavailable";
  }
 }
-
-loadData();
+loadDashboard();
 </script>
 </body>
 </html>
