@@ -1,0 +1,116 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My FPL Dashboard</title>
+<style>
+body{font-family:Arial;background:#101827;color:white;margin:0;padding:18px}
+h1{color:#00ff87}
+.card{background:#1e293b;padding:16px;border-radius:12px;margin:12px 0}
+.stat{font-size:25px;color:#00ff87;font-weight:bold}
+table{width:100%;border-collapse:collapse}
+td,th{padding:10px 5px;text-align:left;border-bottom:1px solid #39465a}
+button{background:#00ff87;border:0;padding:12px;border-radius:8px;font-weight:bold}
+small{color:#aab5c5}
+</style>
+</head>
+<body>
+<h1>⚽ My FPL Dashboard</h1>
+<p>Manager ID: 1156444</p>
+
+<div class="card">
+<h2>My Season</h2>
+<div id="summary">Loading your FPL data...</div>
+</div>
+
+<div class="card">
+<h2>My Current Team</h2>
+<div id="team">Loading team...</div>
+</div>
+
+<div class="card">
+<h2>Transfer Recommendations</h2>
+<div id="transfers">Analysing players...</div>
+</div>
+
+<div class="card">
+<h2>My Mini-League</h2>
+<div id="league">Loading league...</div>
+</div>
+
+<button onclick="loadData()">Refresh Dashboard</button>
+
+<script>
+const manager=1156444;
+const league=250370;
+
+async function get(url){
+ const r=await fetch(url);
+ if(!r.ok) throw new Error("FPL data unavailable");
+ return r.json();
+}
+
+async function loadData(){
+ try{
+ const base="https://fantasy.premierleague.com/api/";
+ const data=await get(base+"bootstrap-static/");
+ const entry=await get(base+"entry/"+manager+"/");
+ const event=data.events.find(e=>e.is_current)||data.events.find(e=>e.is_next);
+ 
+ document.getElementById("summary").innerHTML=
+ `<p>Total points: <span class="stat">${entry.summary_overall_points}</span></p>
+ <p>Overall rank: <span class="stat">${entry.summary_overall_rank.toLocaleString()}</span></p>
+ <p>Gameweek: ${event ? event.name : "Unavailable"}</p>
+ <p>Team: ${entry.name}</p>`;
+
+ if(!event){throw new Error("No current gameweek available");}
+
+ const picks=await get(base+"entry/"+manager+"/event/"+event.id+"/picks/");
+ const players=data.elements;
+ const owned=picks.picks.map(p=>players.find(x=>x.id===p.element)).filter(Boolean);
+
+ document.getElementById("team")=
+ document.getElementById("team");
+
+ document.getElementById("team").innerHTML=
+ `<p>Players selected: ${owned.length}</p><table>
+ <tr><th>Player</th><th>Points</th></tr>`+
+ owned.map(p=>`<tr><td>${p.web_name}</td><td>${p.total_points}</td></tr>`).join("")+
+ `</table>`;
+
+ const candidates=players.filter(p=>
+ !owned.some(o=>o.id===p.id)&&p.minutes>300
+ ).sort((a,b)=>
+ Number(b.points_per_game)-Number(a.points_per_game)
+ ).slice(0,8);
+
+ document.getElementById("transfers").innerHTML=
+ `<small>Top performers not currently in your squad. Check position and budget before transferring.</small>
+ <table><tr><th>Player</th><th>Position</th><th>Price</th><th>PPG</th></tr>`+
+ candidates.map(p=>`<tr>
+ <td>${p.web_name}</td>
+ <td>${data.element_types.find(t=>t.id===p.element_type).singular_name}</td>
+ <td>£${(p.now_cost/10).toFixed(1)}m</td>
+ <td>${p.points_per_game}</td>
+ </tr>`).join("")+`</table>`;
+
+ const standings=await get(base+"leagues-classic/"+league+"/standings/");
+ const rows=standings.standings.results;
+ const me=rows.find(p=>p.entry===manager);
+
+ document.getElementById("league").innerHTML=me?
+ `<p>League position: <span class="stat">${me.rank}</span></p>
+ <p>Points: ${me.total}</p>`:"League position unavailable";
+
+ }catch(e){
+ document.getElementById("summary").innerHTML=
+ "Unable to load FPL data. Try refreshing the dashboard.";
+ console.error(e);
+ }
+}
+
+loadData();
+</script>
+</body>
+</html>
